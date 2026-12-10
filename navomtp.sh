@@ -14,9 +14,225 @@ TELEMT_CONFIG_PATH="/etc/telemt/telemt.toml"
 SCRIPT_SOURCE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
 SYSTEMD_DIR="${NAVOMTP_SYSTEMD_DIR:-/etc/systemd/system}"
 
-log() { printf '[%s] %s\n' "$PROGRAM_NAME" "$*"; }
-warn() { printf '[%s] WARNING: %s\n' "$PROGRAM_NAME" "$*" >&2; }
-die() { printf '[%s] ERROR: %s\n' "$PROGRAM_NAME" "$*" >&2; exit 1; }
+UI_LANGUAGE="${NAVOMTP_LANG:-zh}"
+LANGUAGE_FILE="${NAVOMTP_LANGUAGE_FILE:-/etc/navomtp-language}"
+
+# Literal replacement keeps runtime values intact and never evaluates saved text.
+ui_text() {
+  local text="$1" original translation
+  if [[ "${UI_LANGUAGE:-zh}" == en ]]; then
+    while IFS=$'\t' read -r original translation; do
+      translation="${translation//\\x20/ }"
+      [[ -z "$original" ]] || text="${text//"$original"/$translation}"
+    done <<'NAVOMTP_TRANSLATIONS'
+填写本服务器源码绝对路径，必须包含 Cargo.toml、Cargo.lock、src/main.rs、Dockerfile.live-tag。不会下载或更新源码：	Enter absolute local source path containing Cargo.toml, Cargo.lock, src/main.rs and Dockerfile.live-tag. Sources are not downloaded or updated:
+官方模式拉取镜像；源码模式重新构建保存的本地目录（不自动 git pull）。Nginx 拉取新镜像。校验后重建，失败恢复原配置与镜像。继续？	Official mode pulls images; source mode rebuilds saved local sources (no git pull). Nginx pulls a new image. Recreate after validation; restore configuration and images on failure. Continue?
+Docker 安装失败。脚本不会自动删除 docker.io、podman-docker 等冲突包，请先人工处理 apt 报告的冲突。	Docker installation failed. Resolve apt conflicts manually; conflicting packages are not removed automatically.
+official：官方镜像；source：本地源码构建（使用 Dockerfile.live-tag，不拉取官方 Telemt）：	official: official image; source: local build using Dockerfile.live-tag (no official Telemt pull):
+请上传完整的修改版源码，包含 Dockerfile.live-tag。不能使用仅下载官方二进制的原 Dockerfile。	Upload complete modified sources including Dockerfile.live-tag. The original binary-download Dockerfile cannot be used.
+检测到 Docker，但缺少 Compose 插件；将从 Docker 官方仓库补装插件，不会删除现有 Docker。	Docker found without Compose; installing plugin from official repository, keeping existing Docker.
+首次启用会重建容器以升级配置挂载，可能短暂断线。之后自动轮换通过热重载生效。已有会话不保证立即改变推广显示。	Initial setup recreates containers for the configuration mount and may briefly disconnect clients. Later rotation uses hot reload. Existing sessions may not immediately update promotion display.
+无法确认当前 Telemt 镜像支持整体上下行聚合限速。现有部署未替换，请先通过“更新镜像”升级后重试。	Cannot verify aggregate rate-limit support. Existing deployment kept; update images and retry.
+ 的 DNS 或 443/TLS 可达性。继续可能导致 FakeTLS 不可用。是否仍然继续？	 DNS or port 443/TLS reachability. FakeTLS may fail. Continue anyway?
+安装基础依赖（curl、GPG、OpenSSL、whiptail、DNS/网络工具）...	Installing base dependencies (curl, GPG, OpenSSL, whiptail, DNS/network tools)...
+每组独立密钥和 ad_tag，共用端口及整体限速。填写 1–100；减少数量将删除末尾组：	Each group has its own secret and ad_tag; ports and limits are shared. Enter 1-100; reducing count deletes trailing groups:
+当前仍为旧版按组限速；运行 configure 切换为整体限速，默认沿用原第 1 组数值。	Legacy per-group limits are active; run configure to migrate to total limits, defaulting to group 1 values.
+ 中的配置和密钥。\n\nDocker 本身和镜像不会被删除。此操作不可撤销，是否继续？	.\n\nDocker and images are kept. This cannot be undone. Continue?
+填写 1–100 个不同的有效 tag，用英文逗号分隔，不含空格；不能使用全零 tag：	Enter 1-100 unique valid tags, comma-separated, without spaces; all-zero tags are not allowed:
+填写该组 @MTProxybot 提供的 32 位十六进制 ad_tag；可留空：	Enter this group's 32-character hexadecimal ad_tag from @MTProxybot; may be blank:
+sequence：定时顺序；random：定时随机，避免连续重复。请选择轮换模式：	sequence: scheduled in order; random: scheduled random choice, avoiding repeats. Select mode:
+间隔分钟数（1–10080）；约每分钟检查到期组。新会话生效，已有连接不强制断开：	Interval in minutes (1-10080); checked about once a minute. Applies to new sessions; existing connections are not forcibly closed:
+  tag 模式：%s | 固定使用单个 tag（未设置 tag 时不推广）	  Tag mode: %s | Single fixed tag (no promotion when unset)
+所有组、客户端及公开端口共享；整数 Mbps，0–100000，0 不限速：	Shared by all groups, clients and public ports; integer Mbps, 0-100000; 0 means unlimited:
+请输入有效的 ASCII 域名，例如 www.microsoft.com。	Enter a valid ASCII domain, such as www.microsoft.com.
+所选 Nginx 镜像不包含 stream/ssl_preread 模块。	Selected Nginx image lacks stream/ssl_preread modules.
+未检测到 Docker，准备通过 Docker 官方 apt 仓库安装。	Docker not found; installing from official apt repository.
+Telemt 配置验证失败；若设置了限速，请通过“更新镜像”升级后重试。	Telemt configuration validation failed; if limits are set, update images and retry.
+  tag 模式：%s | 间隔：%s 分钟 | 下次执行时间戳：%s	  Tag mode: %s | Interval: %s minutes | Next execution timestamp: %s
+填写 FakeTLS 伪装域名（不要包含 https:// 或路径）：	Enter FakeTLS camouflage domain (no https:// or path):
+无法确认镜像支持每组 ad_tag；请通过“更新镜像”升级后重试。	Cannot verify per-group ad_tag support; update images and retry.
+请使用 root 运行：sudo bash navomtp.sh	Run as root: sudo bash navomtp.sh
+Docker 已安装，但无法启动 docker.service。	Docker is installed, but docker.service cannot start.
+现有 navomtp-proxy-net 网段与部署状态不一致。	Existing navomtp-proxy-net subnet differs from saved state.
+端口必须在 1-65535 之间、不可重复，并使用英文逗号分隔。	Ports must be unique, within 1-65535, and comma-separated.
+限速必须是 0–100000 的整数 Mbps，0 表示不限速。	Limit must be integer Mbps within 0-100000; 0 means unlimited.
+ 的官方 FakeTLS 链接；请稍后通过「显示连接链接」重试。	 official FakeTLS link; retry using Show proxy links later.
+已关闭内置默认tag：已有连接组已移除，新增连接组不再自动附加。	Built-in default tag disabled: removed from existing groups; new groups will not receive it automatically.
+Telemt 非 root 目录挂载校验失败，未替换现有部署。	Telemt non-root directory mount check failed; existing deployment kept.
+已删除 NavoMTP 部署；Docker 与容器镜像仍保留。	NavoMTP deployment removed; Docker and images kept.
+暂时无法取得 Telemt 官方生成链接，请检查日志后重试。	Cannot retrieve Telemt-generated links; check logs and retry.
+无法识别操作系统。首版仅支持 Debian/Ubuntu。	Cannot detect OS. Only Debian/Ubuntu is supported.
+到期连接组 tag 已热重载；代理链接和整体限速保持不变。	Due group tags hot-reloaded; proxy links and total limits unchanged.
+无法识别系统代号，不能安全配置 Docker 官方仓库。	Cannot detect OS codename; cannot safely configure Docker repository.
+已开启内置默认tag，已有连接组及新增连接组将自动附加。	Built-in default tag enabled; existing and new groups will receive it automatically.
+仅启用 FakeTLS；错误或缺失 SNI 将被拒绝。	FakeTLS only; incorrect or missing SNI is rejected.
+自动轮换仅支持标准安装目录 /opt/navomtp。	Automatic rotation requires standard install directory /opt/navomtp.
+公网地址必须是有效 IPv4 或 ASCII 域名。	Public address must be a valid IPv4 address or ASCII domain.
+密钥必须是 32 位十六进制，且不能与前面的组重复。	Secret must contain 32 hexadecimal characters and differ from earlier groups.
+需要 flock（util-linux），请先安装。	Install flock (util-linux) first.
+保存的连接组配置无效，请检查 state.env。	Invalid saved group settings; check state.env.
+32 位十六进制；留空安全生成。每组密钥必须不同：	32 hexadecimal characters; leave blank to generate securely. Secrets must be unique:
+Telemt 容器未运行，跳过本次 tag 轮换。	Telemt container is stopped; skipping tag rotation.
+另一项 NavoMTP 操作正在进行，请稍后重试。	Another NavoMTP operation is running; retry later.
+填写一个或多个 TCP 端口，使用英文逗号分隔：	Enter one or more TCP ports, separated by commas:
+至少一个端口已被其他服务占用。详情已输出到终端。	At least one port is in use. See terminal output for details.
+检测到 UFW 已启用。是否放行 TCP 端口：	UFW is enabled. Allow TCP ports:\x20
+保存的镜像模式无效，请检查 state.env。	Invalid saved image mode; check state.env.
+将停止并删除 NavoMTP 容器、专用网络及 	Stop and delete NavoMTP containers, private network, and configuration/secrets in\x20
+ad_tag 必须留空或为 32 位十六进制。	ad_tag must be blank or contain 32 hexadecimal characters.
+找不到可用的专用 Docker /24 网段。	No available private Docker /24 subnet found.
+上一版配置也未恢复到健康状态，请立即检查日志。	Previous configuration is also unhealthy; check logs immediately.
+保存的限速值无效，请检查 state.env。	Invalid saved rate limits; check state.env.
+整体上行限速（客户端 → Telegram）	Total upload limit (client to Telegram)
+整体下行限速（Telegram → 客户端）	Total download limit (Telegram to client)
+候选配置或容器镜像验证失败，未修改现有部署。	Candidate configuration or image validation failed; existing deployment kept.
+轮换定时器恢复失败，请检查 systemd。	Failed to restore rotation timer; check systemd.
+请输入 official 或 source。	Enter official or source.
+恢复失败，请检查 Docker 和服务日志。	Recovery failed; check Docker and service logs.
+。首版仅支持 Debian/Ubuntu。	. Only Debian/Ubuntu is supported.
+Docker 命令存在，但守护进程不可用。	Docker command exists, but daemon is unavailable.
+Docker 安装完成，但守护进程不可用。	Docker installed, but daemon is unavailable.
+Docker Compose 插件不可用。	Docker Compose plugin is unavailable.
+填写连接链接中的服务器 IPv4 或域名：	Enter server IPv4 address or domain for proxy links:
+Telemt 镜像准备失败，保留现有部署。	Telemt image preparation failed; existing deployment kept.
+部署成功。请在云厂商安全组中放行 TCP：	Deployment succeeded. Allow these TCP ports in cloud security groups:\x20
+已恢复轮换前配置；后续任务会重新尝试。	Pre-rotation configuration restored; later tasks will retry.
+（仅支持 amd64/arm64）。	 (amd64/arm64 only).
+需要使用 systemd 的服务器。	A systemd server is required.
+ 组，其旧连接链接将失效。确认继续？	; their old links will stop working. Continue?
+？\n\n脚本不会修改云厂商安全组。	?\n\nCloud security groups are not changed.
+安装候选文件失败，已请求恢复原配置。	Installing candidate files failed; rollback requested.
+所有组、客户端及公开端口共享总上限。	All groups, clients and public ports share total limits.
+复制完成后按 Enter 返回菜单…	Press Enter after copying to return to menu...
+源码目录缺失或不完整，未修改部署。	Source directory is missing or incomplete; deployment unchanged.
+轮换候选配置校验失败，保留原配置。	Rotation candidate validation failed; original configuration kept.
+轮换未确认生效，已请求恢复原配置。	Rotation was not confirmed; rollback requested.
+组 %s | ad_tag：%s	Group %s | ad_tag: %s
+连接组配置无效，未修改现有部署。	Invalid group settings; existing deployment kept.
+启动 NavoMTP 服务...	Starting NavoMTP services...
+所有组、客户端及端口共享总上限。	All groups, clients and ports share total limits.
+连接链接（包含密钥，请勿公开）：	Proxy links (contain secrets; do not publish):
+连接组数量必须为 1–100。	Group count must be 1-100.
+从本地源码构建 Telemt：	Building Telemt from local sources:\x20
+按 Enter 返回菜单...	Press Enter to return to menu...
+），组内链接和密钥保持不变：	); links and secrets stay unchanged:
+尚未安装 NavoMTP。	NavoMTP is not installed.
+tag 列表无效或有重复。	Invalid or duplicate tags.
+未能恢复未完成的轮换事务。	Could not recover unfinished rotation transaction.
+不支持的 CPU 架构：	Unsupported CPU architecture:\x20
+拉取并验证容器镜像...	Pulling and validating container images...
+Telemt 镜像模式：	Telemt image mode:\x20
+云厂商安全组需单独确认。	Check cloud security groups separately.
+请输入 zh 或 en。	Enter zh or en.
+Telemt 镜像来源	Telemt image source
+Telemt 源码目录	Telemt source directory
+无法读取界面语言设置。	Cannot read UI language settings.
+无法保存界面语言设置。	Cannot save UI language settings.
+配置 tag 定时轮换	Configure scheduled tag rotation
+正在恢复上一版配置。	Restoring previous configuration.
+清理轮换定时器失败。	Failed to remove rotation timer.
+公开 TCP 端口：	Public TCP ports:\x20
+Telemt 模式：	Telemt mode:\x20
+拒绝删除非预期目录：	Refusing to delete unexpected directory:\x20
+卸载 NavoMTP	Uninstall NavoMTP
+卸载 NavoMTP	Uninstall NavoMTP
+安装 / 修改配置	Install / configure
+连接组配置无效。	Invalid group settings.
+新配置启动失败。	New configuration failed to start.
+选择组编号（1–	Select group number (1-
+连接组编号无效。	Invalid group number.
+不支持的系统 	Unsupported OS:\x20
+TCP 端口 	TCP port\x20
+镜像更新完成。	Image update complete.
+开关默认tag	Toggle default tag
+UFW 防火墙	UFW firewall
+ 已被占用：	 is already in use:
+连接组 %s	Group %s
+源码目录无效	Invalid source directory
+域名探测失败	Domain probe failed
+确认轮换设置	Confirm rotation settings
+tag 模式	Tag mode
+tag 列表	Tag list
+请选择操作：	Choose an action:
+查看运行状态	Show status
+查看实时日志	Follow logs
+更新容器镜像	Update container images
+显示连接链接	Show proxy links
+将删除第 	Delete groups\x20
+无法确认 	Cannot verify\x20
+未取得组 	Could not retrieve group\x20
+端口 %s	Port %s
+源码目录：	Source directory:\x20
+公网地址：	Public address:\x20
+公网端口：	Public ports:\x20
+伪装域名：	Camouflage domain:\x20
+整体上行：	Total upload:\x20
+整体下行：	Total download:\x20
+镜像摘要：	Image digests:
+间隔无效。	Invalid interval.
+模式无效。	Invalid mode.
+连接组数量	Group count
+删除连接组	Delete groups
+轮换连接组	Select rotation group
+：访问密钥	: Access secret
+：广告标签	: Promotion tag
+已取消。	Cancelled.
+输入错误	Invalid input
+端口冲突	Port conflict
+确认部署	Confirm deployment
+更新镜像	Update images
+轮换间隔	Rotation interval
+公网地址	Public address
+公网端口	Public ports
+伪装域名	Camouflage domain
+连接组 	Group\x20
+不限速	Unlimited
+未设置	Not set
+ 至 	 through\x20
+端口 	Port\x20
+已开启	Enabled
+已关闭	Disabled
+组 	Group\x20
+退出	Exit
+确定	OK
+取消	Cancel
+是	Yes
+否	No
+无	None
+NAVOMTP_TRANSLATIONS
+  fi
+  printf '%s' "$text"
+}
+
+load_ui_language() {
+  local saved=''
+  if [[ -f "$LANGUAGE_FILE" ]]; then
+    saved="$(<"$LANGUAGE_FILE")" || die '无法读取界面语言设置。'
+  fi
+  UI_LANGUAGE="${NAVOMTP_LANG:-${saved:-zh}}"
+  case "$UI_LANGUAGE" in zh|en) ;; *) UI_LANGUAGE=zh ;; esac
+}
+
+set_ui_language() {
+  require_root
+  local selected="$1" temporary
+  [[ "$selected" == zh || "$selected" == en ]] || { warn '请输入 zh 或 en。'; return 1; }
+  temporary="$(mktemp "${LANGUAGE_FILE}.XXXXXX")" || return 1
+  if ! chmod 0600 "$temporary" || ! printf '%s\n' "$selected" > "$temporary" || ! mv -f -- "$temporary" "$LANGUAGE_FILE"; then
+    rm -f -- "$temporary"
+    warn '无法保存界面语言设置。'
+    return 1
+  fi
+  UI_LANGUAGE="$selected"
+}
+
+switch_ui_language() {
+  if [[ "$UI_LANGUAGE" == en ]]; then set_ui_language zh; else set_ui_language en; fi
+}
+
+log() { printf '[%s] %s\n' "$PROGRAM_NAME" "$(ui_text "$*")"; }
+warn() { printf '[%s] WARNING: %s\n' "$PROGRAM_NAME" "$(ui_text "$*")" >&2; }
+die() { printf '[%s] ERROR: %s\n' "$PROGRAM_NAME" "$(ui_text "$*")" >&2; exit 1; }
 
 require_root() {
   [[ ${EUID:-$(id -u)} -eq 0 ]] || die "请使用 root 运行：sudo bash navomtp.sh"
@@ -88,16 +304,16 @@ ensure_docker() {
 
 dialog_input() {
   local title="$1" prompt="$2" default_value="${3:-}" result
-  result=$(whiptail --title "$title" --inputbox "$prompt" 10 76 "$default_value" 3>&1 1>&2 2>&3) || return 1
+  result=$(whiptail --title "$(ui_text "$title")" --ok-button "$(ui_text '确定')" --cancel-button "$(ui_text '取消')" --inputbox "$(ui_text "$prompt")" 10 76 "$default_value" 3>&1 1>&2 2>&3) || return 1
   printf '%s' "$result"
 }
 
 dialog_yesno() {
-  whiptail --title "$1" --yesno "$2" 12 76
+  whiptail --title "$(ui_text "$1")" --yes-button "$(ui_text '是')" --no-button "$(ui_text '否')" --yesno "$(ui_text "$2")" 12 76
 }
 
 dialog_message() {
-  whiptail --title "$1" --msgbox "$2" 20 78
+  whiptail --title "$(ui_text "$1")" --ok-button "$(ui_text '确定')" --msgbox "$(ui_text "$2")" 20 78
 }
 
 generate_secret() {
@@ -121,7 +337,7 @@ normalize_rate_mbps() {
 }
 
 rate_limit_label() {
-  if [[ "$1" == 0 ]]; then printf '不限速'; else printf '%s Mbps' "$1"; fi
+  if [[ "$1" == 0 ]]; then printf "$(ui_text '不限速')"; else printf '%s Mbps' "$1"; fi
 }
 
 load_rate_limits() {
@@ -214,14 +430,14 @@ group_summary() {
   local i tag mode
   for ((i=0; i<${GROUP_COUNT:-1}; i++)); do
     tag="$(group_value TAG "$i")"
-    printf '组 %s | ad_tag：%s\n' "$((i+1))" "${tag:-未设置}"
+    printf "$(ui_text '组 %s | ad_tag：%s\n')" "$((i+1))" "${tag:-$(ui_text 未设置)}"
     mode="${ROT_MODES[$i]:-fixed}"
     [[ "$mode" != fixed ]] || mode=sequence
     if ! group_rotation_enabled "$i"; then
-      printf '  tag 模式：%s | 固定使用单个 tag（未设置 tag 时不推广）\n' "$mode"
+      printf "$(ui_text '  tag 模式：%s | 固定使用单个 tag（未设置 tag 时不推广）\n')" "$mode"
       continue
     fi
-    printf '  tag 模式：%s | 间隔：%s 分钟 | 下次执行时间戳：%s\n' \
+    printf "$(ui_text '  tag 模式：%s | 间隔：%s 分钟 | 下次执行时间戳：%s\n')" \
       "${ROT_MODES[$i]:-fixed}" "${ROT_MINUTES[$i]:-30}" "${ROT_NEXT[$i]:-0}"
   done
 }
@@ -975,7 +1191,7 @@ install_or_configure() {
   ensure_docker
   collect_configuration || { log "已取消。"; return 0; }
   local summary
-  summary="Telemt 镜像模式：${TELEMT_IMAGE_MODE:-official}\n源码目录：${TELEMT_SOURCE_DIR:-无}\n公网地址：$PUBLIC_HOST\n公网端口：$PUBLIC_PORTS\n伪装域名：$TLS_DOMAIN\n$(group_summary)\n整体上行：$(rate_limit_label "$UPLOAD_LIMIT_MBPS")\n整体下行：$(rate_limit_label "$DOWNLOAD_LIMIT_MBPS")\n所有组、客户端及端口共享总上限。\n\n仅启用 FakeTLS；错误或缺失 SNI 将被拒绝。"
+  summary="Telemt 镜像模式：${TELEMT_IMAGE_MODE:-official}\n源码目录：${TELEMT_SOURCE_DIR:-$(ui_text 无)}\n公网地址：$PUBLIC_HOST\n公网端口：$PUBLIC_PORTS\n伪装域名：$TLS_DOMAIN\n$(group_summary)\n整体上行：$(rate_limit_label "$UPLOAD_LIMIT_MBPS")\n整体下行：$(rate_limit_label "$DOWNLOAD_LIMIT_MBPS")\n所有组、客户端及端口共享总上限。\n\n仅启用 FakeTLS；错误或缺失 SNI 将被拒绝。"
   dialog_yesno "确认部署" "$summary" || { log "已取消。"; return 0; }
   deploy_configuration
 }
@@ -1008,19 +1224,19 @@ show_status() {
   require_installation
   compose ps
   load_image_settings || die '保存的镜像模式无效，请检查 state.env。'
-  printf '\nTelemt 镜像模式：%s\n源码目录：%s\n' "$TELEMT_IMAGE_MODE" "${TELEMT_SOURCE_DIR:-无}"
-  printf '\n镜像摘要：\n'
+  printf "$(ui_text '\nTelemt 镜像模式：%s\n源码目录：%s\n')" "$TELEMT_IMAGE_MODE" "${TELEMT_SOURCE_DIR:-$(ui_text 无)}"
+  printf "$(ui_text '\n镜像摘要：\n')"
   [[ ! -f "$INSTALL_DIR/image-digests.txt" ]] || sed -n '1,3p' "$INSTALL_DIR/image-digests.txt"
-  printf '\n公开 TCP 端口：%s\n' "$(state_value PUBLIC_PORTS)"
+  printf "$(ui_text '\n公开 TCP 端口：%s\n')" "$(state_value PUBLIC_PORTS)"
   load_groups && validate_groups || die "保存的连接组配置无效，请检查 state.env。"
   group_summary
   if grep -q '^\[access.user_rate_limits\]' "$INSTALL_DIR/config/telemt.toml"; then
-    printf '当前仍为旧版按组限速；运行 configure 切换为整体限速，默认沿用原第 1 组数值。\n'
+    printf "$(ui_text '当前仍为旧版按组限速；运行 configure 切换为整体限速，默认沿用原第 1 组数值。\n')"
   else
-    printf '整体上行：%s\n整体下行：%s\n所有组、客户端及公开端口共享总上限。\n' \
+    printf "$(ui_text '整体上行：%s\n整体下行：%s\n所有组、客户端及公开端口共享总上限。\n')" \
       "$(rate_limit_label "$UPLOAD_LIMIT_MBPS")" "$(rate_limit_label "$DOWNLOAD_LIMIT_MBPS")"
   fi
-  printf '云厂商安全组需单独确认。\n'
+  printf "$(ui_text '云厂商安全组需单独确认。\n')"
 }
 
 show_logs() {
@@ -1038,10 +1254,10 @@ show_links() {
   [[ -s "$INSTALL_DIR/links.txt" ]] || die "暂时无法取得 Telemt 官方生成链接，请检查日志后重试。"
   # Keep each URL on one logical terminal line. Whiptail inserts hard wraps
   # and padding that become part of links copied from its message box.
-  printf '\n连接链接（包含密钥，请勿公开）：\n\n'
-  cat "$INSTALL_DIR/links.txt"
+  printf "$(ui_text '\n连接链接（包含密钥，请勿公开）：\n\n')"
+  printf '%s\n' "$(ui_text "$(<"$INSTALL_DIR/links.txt")")"
   if [[ "$use_dialog" == true && -t 0 && -t 1 ]]; then
-    read -r -p '复制完成后按 Enter 返回菜单…' _ || true
+    read -r -p "$(ui_text '复制完成后按 Enter 返回菜单…')" _ || true
   fi
 }
 
@@ -1319,6 +1535,31 @@ configure_rotation() {
   deploy_configuration
 }
 
+enable_default_tag() {
+  require_root
+  require_supported_host
+  install_base_dependencies
+  ensure_docker
+  require_installation
+  load_state
+  DEFAULT_TAG_DISABLED=0
+  local i
+  for ((i=0; i<GROUP_COUNT; i++)); do PROMOTION_DISABLED[i]=0; done
+  deploy_configuration || return 1
+  log '已开启内置默认tag，已有连接组及新增连接组将自动附加。'
+}
+
+toggle_default_tag() {
+  require_root
+  require_installation
+  load_state
+  if [[ "$DEFAULT_TAG_DISABLED" == 1 ]]; then
+    enable_default_tag
+  else
+    remove_promotion_tags
+  fi
+}
+
 remove_promotion_tags() {
   require_root
   require_supported_host
@@ -1445,6 +1686,33 @@ rotate_tags() {
 }
 
 show_help() {
+  if [[ "$UI_LANGUAGE" == en ]]; then
+    cat <<EOF
+${PROGRAM_NAME} ${PROGRAM_VERSION}
+
+Usage: sudo bash navomtp.sh [command]
+
+Commands:
+  install              Install or reconfigure
+  configure            Change existing configuration
+  status               Show container status
+  logs                 Follow recent logs
+  update               Update container images
+  links                Show Telegram proxy links
+  rotation             Configure scheduled sequence/random tag rotation
+  rotate               Rotate due groups (background task)
+  toggle-default-tag   Toggle built-in default tag for existing and new groups
+  enable-default-tag   Enable built-in default tag
+  disable-default-tag  Disable and remove built-in default tag
+  remove-promotion     Alias for disable-default-tag
+  language zh|en       Save interface language
+  uninstall            Uninstall NavoMTP (keep Docker)
+  help                 Show help
+
+Without a command, open the terminal menu. Menu item 9 switches English/Chinese.
+EOF
+    return 0
+  fi
   cat <<EOF
 ${PROGRAM_NAME} ${PROGRAM_VERSION}
 
@@ -1459,12 +1727,15 @@ ${PROGRAM_NAME} ${PROGRAM_VERSION}
   links        显示 Telegram 连接链接
   rotation     配置某组固定 / 顺序 / 随机 tag 轮换
   rotate       后台检查并轮换到期组（不提前轮换）
+  toggle-default-tag   开关默认tag（所有已有及新增连接组）
+  enable-default-tag   开启内置默认tag
   disable-default-tag  关闭内置默认tag，移除已有组中的该 tag，新增组不再附加
+  language zh|en       保存界面语言
   remove-promotion     disable-default-tag 的兼容别名
   uninstall    卸载本项目（不卸载 Docker）
   help         显示帮助
 
-不带命令运行时进入中文终端菜单。
+不带命令运行时进入终端菜单。菜单第 9 项切换中英文。
 EOF
 }
 
@@ -1472,27 +1743,34 @@ main_menu() {
   require_root
   require_supported_host
   install_base_dependencies
-  local choice
+  local choice default_tag_status
   while :; do
-    choice=$(whiptail --title "${PROGRAM_NAME} ${PROGRAM_VERSION}" --menu "请选择操作：" 20 76 10 \
-      "1" "安装 / 修改配置" \
-      "2" "查看运行状态" \
-      "3" "查看实时日志" \
-      "4" "更新容器镜像" \
-      "5" "显示连接链接" \
-      "6" "卸载 NavoMTP" \
-      "7" "配置 tag 定时轮换" \
-      "8" "关闭内置默认tag" \
-      "0" "退出" 3>&1 1>&2 2>&3) || break
+    if [[ "$(state_value DEFAULT_TAG_DISABLED 2>/dev/null || true)" == 1 ]]; then
+      default_tag_status="$(ui_text '已关闭')"
+    else
+      default_tag_status="$(ui_text '已开启')"
+    fi
+    choice=$(whiptail --ok-button "$(ui_text '确定')" --cancel-button "$(ui_text '取消')" --title "${PROGRAM_NAME} ${PROGRAM_VERSION}" --menu "$(ui_text '请选择操作：')" 20 76 10 \
+      "1" "$(ui_text '安装 / 修改配置')" \
+      "2" "$(ui_text '查看运行状态')" \
+      "3" "$(ui_text '查看实时日志')" \
+      "4" "$(ui_text '更新容器镜像')" \
+      "5" "$(ui_text '显示连接链接')" \
+      "6" "$(ui_text '卸载 NavoMTP')" \
+      "7" "$(ui_text '配置 tag 定时轮换')" \
+      "8" "$(ui_text '开关默认tag') [$default_tag_status]" \
+      "9" "English / 中文" \
+      "0" "$(ui_text '退出')" 3>&1 1>&2 2>&3) || break
     case "$choice" in
       1) run_locked install_or_configure ;;
-      2) show_status; read -r -p "按 Enter 返回菜单..." _ ;;
+      2) show_status; read -r -p "$(ui_text '按 Enter 返回菜单...')" _ ;;
       3) show_logs || true ;;
       4) run_locked update_images ;;
       5) show_links ;;
       6) run_locked uninstall_navomtp; [[ -d "$INSTALL_DIR" ]] || break ;;
       7) run_locked configure_rotation ;;
-      8) run_locked remove_promotion_tags ;;
+      8) run_locked toggle_default_tag ;;
+      9) switch_ui_language ;;
       0) break ;;
     esac
   done
@@ -1511,10 +1789,14 @@ run_locked() (
 )
 
 main() {
+  load_ui_language
   case "${1:-menu}" in
     menu) main_menu ;;
     install|configure) run_locked install_or_configure ;;
     rotation) run_locked configure_rotation ;;
+    language) set_ui_language "${2:-}" ;;
+    toggle-default-tag) run_locked toggle_default_tag ;;
+    enable-default-tag) run_locked enable_default_tag ;;
     disable-default-tag|remove-promotion) run_locked remove_promotion_tags ;;
     rotate) run_locked rotate_tags ;;
     status) show_status ;;

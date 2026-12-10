@@ -77,6 +77,8 @@ To open the installation flow directly:
 sudo bash navomtp.sh install
 ```
 
+The interface defaults to Chinese. Menu item 9, `English / 中文`, switches languages immediately and saves the preference in `/etc/navomtp-language`. You can also run `sudo bash navomtp.sh language en` or `sudo bash navomtp.sh language zh`. For a one-run override, use `sudo env NAVOMTP_LANG=en bash navomtp.sh`. Language changes do not redeploy the proxy. Menus, setup, status, help, and script messages support English; external tools such as Docker and apt retain their own output.
+
 The terminal wizard asks for:
 
 1. A public IPv4 address or public hostname;
@@ -110,7 +112,7 @@ To migrate an older per-group deployment, run `configure`: the former group 1 li
 
 ### Scheduled tag rotation with an unchanged link
 
-Run `sudo bash navomtp.sh disable-default-tag` or choose menu item 8 to remove the built-in default tag `4caf5a6f0d774c5a865b15fd0a678343` from every group and persist a global disabled setting so newly created groups also skip automatic insertion. The old `remove-promotion` command remains an alias. Groups currently using it switch to their first remaining tag, or clear promotion if none remain. Singleton pools stop rotating. This uses the deployment and rollback flow, may briefly interrupt connections, and rebuilds the image in source mode.
+Menu item 8, **Toggle default tag**, shows the current state and switches it. Use `sudo bash navomtp.sh toggle-default-tag`, or `enable-default-tag` / `disable-default-tag` for an explicit state. Disabling removes the built-in default tag `4caf5a6f0d774c5a865b15fd0a678343` from all groups and prevents insertion into new groups. Enabling restores automatic insertion for existing and new groups. The old `remove-promotion` command still means disable. Groups currently using the removed tag switch to their first remaining tag, or clear promotion if none remain. Singleton pools stop rotating. Toggling uses deployment and rollback, may briefly interrupt connections, and rebuilds the image in source mode.
 
 Run `sudo bash navomtp.sh rotation` or select **Configure scheduled tag rotation** in the menu. Select an existing connection group, then choose:
 

@@ -15,7 +15,7 @@ NavoMTP 适合希望快速搭建 **Telegram MTProxy / MTProto Proxy**，同时�
 | 能力 | 说明 |
 | --- | --- |
 | 一键安装 Telemt | 自动检测 Docker；未安装时通过 Docker 官方 apt 仓库安装 Engine 和 Compose 插件 |
-| 终端可视化配置 | 使用中文 TUI 设置公网地址、多个端口、密钥、`ad_tag` 和 FakeTLS 伪装域名 |
+| 终端可视化配置 | 使用中英文 TUI 设置公网地址、多个端口、密钥、`ad_tag` 和 FakeTLS 伪装域名 |
 | 多推广标签 | 每组独立密钥、`ad_tag` 和连接链接，所有组共享整体上下行限速，无需设置用户名 |
 | Nginx SNI 分流 | 使用 `stream` + `ssl_preread`，仅将匹配伪装域名的 TLS 流量转发到 Telemt |
 | 多端口 MTProxy | 一个 Telemt 实例可同时通过多个公网 TCP 端口提供服务，并分别生成连接链接 |
@@ -77,6 +77,8 @@ sudo bash navomtp.sh
 sudo bash navomtp.sh install
 ```
 
+界面默认中文。菜单第 9 项 `English / 中文` 可即时切换，语言保存到 `/etc/navomtp-language`，下次运行继续使用。也可以执行 `sudo bash navomtp.sh language en` 或 `sudo bash navomtp.sh language zh`。单次覆盖可用 `sudo env NAVOMTP_LANG=en bash navomtp.sh`。切换语言不重新部署代理。英文覆盖菜单、安装向导、状态、帮助及脚本提示；Docker、apt 等外部命令保留各自输出。
+
 首次运行时，终端菜单会引导你设置：
 
 1. 公网 IPv4 或入口域名；
@@ -110,7 +112,7 @@ sudo bash navomtp.sh install
 
 ### 同一链接定时轮换 tag
 
-运行 `sudo bash navomtp.sh disable-default-tag`，或选择菜单第 8 项“关闭内置默认tag”，可从所有连接组移除内置默认tag `4caf5a6f0d774c5a865b15fd0a678343`，并保存全局关闭设置：已有连接组去除该 tag，之后新增连接组也不会自动附加。旧命令 `remove-promotion` 保留为兼容别名。当前使用该 tag 的组会切到剩余列表的第一个 tag；没有剩余 tag 时清空推广。仅剩一个 tag 的组停止轮换。此操作使用现有部署及回滚流程，可能短暂断线；源码镜像模式会触发构建。
+菜单第 8 项“开关默认tag”显示当前状态，并在开启和关闭之间切换。也可以运行 `sudo bash navomtp.sh toggle-default-tag`，或使用 `enable-default-tag` / `disable-default-tag` 明确指定状态。关闭时从所有连接组移除默认 tag `4caf5a6f0d774c5a865b15fd0a678343`，之后新增组也不附加；开启时恢复所有已有及新增组的自动附加。旧命令 `remove-promotion` 仍表示关闭。当前使用被移除 tag 的组切到剩余列表的第一个 tag；没有剩余 tag 时清空推广，仅剩一个时停止轮换。开关使用现有部署及回滚流程，可能短暂断线；源码镜像模式会触发构建。
 
 运行 `sudo bash navomtp.sh rotation`，或在菜单中选择“配置 tag 定时轮换”，选择已有连接组后设置模式：
 
