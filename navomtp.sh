@@ -1863,7 +1863,7 @@ Commands:
   uninstall            Uninstall NavoMTP (keep Docker)
   help                 Show help
 
-Without a command, open the terminal menu. Menu item 9 switches English/Chinese.
+Without a command, open the terminal menu. Menu item 10 switches English/Chinese.
 EOF
     return 0
   fi
@@ -1890,7 +1890,7 @@ ${PROGRAM_NAME} ${PROGRAM_VERSION}
   uninstall    卸载本项目（不卸载 Docker）
   help         显示帮助
 
-不带命令运行时进入终端菜单。菜单第 9 项切换中英文。
+不带命令运行时进入终端菜单。菜单第 10 项切换中英文。
 EOF
 }
 
@@ -1914,8 +1914,8 @@ main_menu() {
       "6" "$(ui_text '卸载 NavoMTP')" \
       "7" "$(ui_text '配置 tag 定时轮换')" \
       "8" "$(ui_text '开关默认tag') [$default_tag_status]" \
-      "9" "English / 中文" \
-      "10" "$(ui_text 'BBR 网络加速')" \
+      "9" "$(ui_text 'BBR 网络加速')" \
+      "10" "English / 中文" \
       "0" "$(ui_text '退出')" 3>&1 1>&2 2>&3) || break
     case "$choice" in
       1) run_locked install_or_configure ;;
@@ -1926,8 +1926,8 @@ main_menu() {
       6) run_locked uninstall_navomtp; [[ -d "$INSTALL_DIR" ]] || break ;;
       7) run_locked configure_rotation ;;
       8) run_locked toggle_default_tag ;;
-      9) switch_ui_language ;;
-      10) (bbr_command) || warn 'BBR 操作失败。' ;;
+      9) (bbr_command) || warn 'BBR 操作失败。' ;;
+      10) switch_ui_language ;;
       0) break ;;
     esac
   done

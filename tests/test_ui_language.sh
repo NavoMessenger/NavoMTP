@@ -33,13 +33,14 @@ whiptail() {
   printf '%s\n' "$*" >> "$test_dir/menus"
   if [[ ! -f "$test_dir/switched" ]]; then
     touch "$test_dir/switched"
-    printf 9 >&2
+    printf 10 >&2
   else
     printf 0 >&2
   fi
 }
 main_menu
 [[ "$UI_LANGUAGE" == en && "$(<"$LANGUAGE_FILE")" == en ]]
+grep -Fq '9 BBR 网络加速 10 English / 中文 0 退出' "$test_dir/menus"
 grep -Fq '开关默认tag' "$test_dir/menus"
 grep -Fq 'Choose an action:' "$test_dir/menus"
 grep -Fq 'Toggle default tag' "$test_dir/menus"

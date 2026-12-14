@@ -77,7 +77,7 @@ To open the installation flow directly:
 sudo bash navomtp.sh install
 ```
 
-The interface defaults to Chinese. Menu item 9, `English / 中文`, switches languages immediately and saves the preference in `/etc/navomtp-language`. You can also run `sudo bash navomtp.sh language en` or `sudo bash navomtp.sh language zh`. For a one-run override, use `sudo env NAVOMTP_LANG=en bash navomtp.sh`. Language changes do not redeploy the proxy. Menus, setup, status, help, and script messages support English; external tools such as Docker and apt retain their own output.
+The interface defaults to Chinese. Menu item 10, `English / 中文`, switches languages immediately and saves the preference in `/etc/navomtp-language`. You can also run `sudo bash navomtp.sh language en` or `sudo bash navomtp.sh language zh`. For a one-run override, use `sudo env NAVOMTP_LANG=en bash navomtp.sh`. Language changes do not redeploy the proxy. Menus, setup, status, help, and script messages support English; external tools such as Docker and apt retain their own output.
 
 The terminal wizard asks for:
 
@@ -100,7 +100,7 @@ After deployment, NavoMTP prints `tg://proxy` and `https://t.me/proxy` links for
 
 ### BBR network acceleration
 
-Open menu item 10 or run `sudo bash navomtp.sh bbr`. Enter 1 for tuning, 2 for status, 3 for XanMod or 0 to return. Press Enter after an operation to refresh the panel. Proxy installation leaves TCP settings unchanged.
+Open menu item 9 or run `sudo bash navomtp.sh bbr`. Enter 1 for tuning, 2 for status, 3 for XanMod or 0 to return. Press Enter after an operation to refresh the panel. Proxy installation leaves TCP settings unchanged.
 
 - `bbr status` reads the host kernel, default queue and congestion control, plus both containers’ default algorithms locally.
 - `bbr enable` enables native BBR, fq and RAM-based TCP buffers. It reloads global sysctl settings and uses nsenter to set BBR in running Nginx and Telemt network namespaces. Existing connections may retain their algorithm. Check again after recreating containers.
