@@ -98,6 +98,16 @@ The menu displays links directly in the terminal without a dialog box, keeping e
 
 After deployment, NavoMTP prints `tg://proxy` and `https://t.me/proxy` links for every public port. These links contain the proxy secret and should not be posted publicly.
 
+### BBR network acceleration
+
+Open menu item 10 or run `sudo bash navomtp.sh bbr`. Proxy installation leaves TCP settings unchanged.
+
+- `bbr status` reads the host kernel, default queue and congestion control, plus both containers’ default algorithms locally.
+- `bbr enable` enables native BBR, fq and RAM-based TCP buffers. It reloads global sysctl settings and uses nsenter to set BBR in running Nginx and Telemt network namespaces. Existing connections may retain their algorithm. Check again after recreating containers.
+- `bbr bbrv3` adds the XanMod APT repository and installs a new kernel on x86_64 only. Ensure recovery console access, reboot manually and check status.
+
+Both changes require interactive confirmation before downloading a pinned [adsorgcn/bbr-script](https://github.com/adsorgcn/bbr-script) release and verifying SHA-256. The script backs up an existing `/etc/sysctl.d/99-bbr.conf` alongside it and prints the path. Failure or removal of NavoMTP does not revert system changes.
+
 ### Multiple ad tags and connection groups
 
 Run `sudo bash navomtp.sh configure`, increase the group count, then set each group's secret and `ad_tag`. Each group gets separate links for every public port, while all groups use the same Telemt instance, camouflage domain, and overall directional limits. Configure the two limits once after entering all groups. Internal identifiers are generated automatically.
@@ -219,6 +229,7 @@ Run local checks without Docker:
 bash -n navomtp.sh
 bash tests/test_navomtp.sh
 bash tests/test_rotation.sh
+bash tests/test_bbr.sh
 bash tests/test_image_modes.sh
 shellcheck navomtp.sh tests/test_navomtp.sh
 ```

@@ -25,6 +25,21 @@ ui_text() {
       translation="${translation//\\x20/ }"
       [[ -z "$original" ]] || text="${text//"$original"/$translation}"
     done <<'NAVOMTP_TRANSLATIONS'
+BBR 操作失败。	BBR operation failed.
+BBR 网络加速	BBR network acceleration
+查看宿主机和容器状态	Show host and container status
+开启原生 BBR 和自适应 TCP 调优	Enable native BBR and adaptive TCP tuning
+安装 XanMod BBRv3 内核	Install XanMod BBRv3 kernel
+将运行 adsorgcn/bbr-script，修改宿主机全局 TCP 参数，重载 sysctl，并为运行中的 NavoMTP 容器启用 BBR。继续？	Run adsorgcn/bbr-script to change host TCP settings, reload sysctl and enable BBR in running NavoMTP containers. Continue?
+将运行 adsorgcn/bbr-script，添加第三方 APT 源，安装 XanMod 内核并覆盖 99-bbr.conf。重启可能导致服务器无法启动，请确保可通过控制台恢复。继续？	Run adsorgcn/bbr-script to add a third-party APT repository, install the XanMod kernel and overwrite 99-bbr.conf. Boot may fail. Ensure recovery console access. Continue?
+未运行或无法读取	Stopped or unavailable
+部分容器未能确认 BBR 生效。	Could not verify BBR in all running containers.
+XanMod BBRv3 仅支持 x86_64。	XanMod BBRv3 requires x86_64.
+容器内无法安装宿主机内核。	Cannot install a host kernel inside a container.
+BBR 脚本下载失败。	BBR script download failed.
+BBR 脚本校验失败，已停止。	BBR script checksum failed. Aborting.
+请手动重启服务器后检查 BBR 状态。	Reboot manually and check BBR status.
+宿主机 BBR 或 fq 未生效，请检查 sysctl 配置。	Host BBR or fq is inactive. Check sysctl settings.
 填写本服务器源码绝对路径，必须包含 Cargo.toml、Cargo.lock、src/main.rs、Dockerfile.live-tag。不会下载或更新源码：	Enter absolute local source path containing Cargo.toml, Cargo.lock, src/main.rs and Dockerfile.live-tag. Sources are not downloaded or updated:
 官方模式拉取镜像；源码模式重新构建保存的本地目录（不自动 git pull）。Nginx 拉取新镜像。校验后重建，失败恢复原配置与镜像。继续？	Official mode pulls images; source mode rebuilds saved local sources (no git pull). Nginx pulls a new image. Recreate after validation; restore configuration and images on failure. Continue?
 Docker 安装失败。脚本不会自动删除 docker.io、podman-docker 等冲突包，请先人工处理 apt 报告的冲突。	Docker installation failed. Resolve apt conflicts manually; conflicting packages are not removed automatically.
@@ -1685,6 +1700,100 @@ rotate_tags() {
   log '到期连接组 tag 已热重载；代理链接和整体限速保持不变。'
 }
 
+# Only enter local Docker network namespaces. Keep the host filesystem and sysctl.
+bbr_containers() {
+  local mode="$1" name pid cc failed=0
+  for name in navomtp-nginx navomtp-telemt; do
+    pid="$(docker --host unix:///var/run/docker.sock inspect --format '{{.State.Pid}}' "$name" 2>/dev/null || true)"
+    if [[ ! "$pid" =~ ^[1-9][0-9]+$ ]]; then
+      printf '%s: %s\n' "$name" "$(ui_text '未运行或无法读取')"
+      continue
+    fi
+    if [[ "$mode" == enable ]]; then
+      nsenter --target "$pid" --net sysctl -q -w net.ipv4.tcp_congestion_control=bbr || failed=1
+    fi
+    cc="$(nsenter --target "$pid" --net sysctl -n net.ipv4.tcp_congestion_control 2>/dev/null || true)"
+    printf '%s: %s\n' "$name" "${cc:-$(ui_text '未运行或无法读取')}"
+    if [[ "$mode" == enable && "$cc" != bbr ]]; then failed=1; fi
+  done
+  (( failed == 0 )) || { warn '部分容器未能确认 BBR 生效。'; return 1; }
+}
+
+bbr_status() {
+  printf '%s\n' "$(uname -r)"
+  sysctl net.ipv4.tcp_congestion_control net.core.default_qdisc net.ipv4.tcp_available_congestion_control || return 1
+  bbr_containers status
+}
+
+# adsorgcn/bbr-script v2.0.0. Update the commit and digest together after review.
+apply_bbr() (
+  local release=11aa5b40f4b80c66ac8d3eb74aa43c66dceeb4ff
+  local digest=bca67e62ce787142d737ca4ee99f85383af2b0f5e9ae392d0f26179b9eeadca0
+  local script backup mode="$1"
+  local args=()
+  case "$mode" in
+    enable) args+=(--auto) ;;
+    bbrv3)
+      [[ "$(uname -m)" == x86_64 ]] || die 'XanMod BBRv3 仅支持 x86_64。'
+      if systemd-detect-virt --container --quiet; then die '容器内无法安装宿主机内核。'; fi
+      args+=(--bbrv3) ;;
+    *) return 2 ;;
+  esac
+  if [[ "$UI_LANGUAGE" == en ]]; then args+=(--en); fi
+  script="$(mktemp /tmp/navomtp-bbr.XXXXXXXX)" || return 1
+  trap 'rm -f -- "$script"' EXIT
+  curl -q -fsSL --proto '=https' --connect-timeout 10 --max-time 60 --retry 2 \
+    -o "$script" "https://raw.githubusercontent.com/adsorgcn/bbr-script/$release/newbbr.sh" || die 'BBR 脚本下载失败。'
+  [[ "$(sha256sum < "$script")" == "$digest "* ]] || die 'BBR 脚本校验失败，已停止。'
+  local profile=/etc/sysctl.d/99-bbr.conf
+  if [[ -f "$profile" ]]; then
+    backup="$(mktemp "$profile.navomtp.XXXXXXXX")" || return 1
+    cp "$profile" "$backup" || return 1
+    log "BBR backup: $backup"
+  fi
+  bash "$script" "${args[@]}" || return 1
+  if [[ "$mode" == bbrv3 ]]; then
+    log '请手动重启服务器后检查 BBR 状态。'
+    return 0
+  fi
+  [[ "$(sysctl -n net.ipv4.tcp_congestion_control)" == bbr && "$(sysctl -n net.core.default_qdisc)" == fq ]] ||
+    die '宿主机 BBR 或 fq 未生效，请检查 sysctl 配置。'
+  bbr_containers enable
+)
+
+bbr_command() {
+  local action="${1:-menu}" prompt rc
+  require_root
+  require_supported_host
+  case "$action" in
+    status) bbr_status; return ;;
+    menu|enable|bbrv3) install_base_dependencies || return 1 ;;
+    *) show_help >&2; return 2 ;;
+  esac
+  case "$action" in
+    menu)
+      action=$(whiptail --title "$(ui_text 'BBR 网络加速')" --cancel-button "$(ui_text '取消')" --ok-button "$(ui_text '确定')" \
+        --menu "$(ui_text '请选择操作：')" 14 76 3 \
+        status "$(ui_text '查看宿主机和容器状态')" \
+        enable "$(ui_text '开启原生 BBR 和自适应 TCP 调优')" \
+        bbrv3 "$(ui_text '安装 XanMod BBRv3 内核')" 3>&1 1>&2 2>&3) || return 0
+      ;;
+  esac
+  case "$action" in
+    status) bbr_status; return ;;
+    enable) prompt='将运行 adsorgcn/bbr-script，修改宿主机全局 TCP 参数，重载 sysctl，并为运行中的 NavoMTP 容器启用 BBR。继续？' ;;
+    bbrv3) prompt='将运行 adsorgcn/bbr-script，添加第三方 APT 源，安装 XanMod 内核并覆盖 99-bbr.conf。重启可能导致服务器无法启动，请确保可通过控制台恢复。继续？' ;;
+    *) show_help >&2; return 2 ;;
+  esac
+  whiptail --defaultno --title "$(ui_text 'BBR 网络加速')" --yes-button "$(ui_text '是')" --no-button "$(ui_text '否')" \
+    --yesno "$(ui_text "$prompt")" 13 76 || {
+      rc=$?
+      [[ "$rc" == 1 ]] && return 0
+      return "$rc"
+    }
+  run_locked apply_bbr "$action"
+}
+
 show_help() {
   if [[ "$UI_LANGUAGE" == en ]]; then
     cat <<EOF
@@ -1705,6 +1814,7 @@ Commands:
   enable-default-tag   Enable built-in default tag
   disable-default-tag  Disable and remove built-in default tag
   remove-promotion     Alias for disable-default-tag
+  bbr [status|enable|bbrv3]  BBR menu, status, native tuning or XanMod kernel
   language zh|en       Save interface language
   uninstall            Uninstall NavoMTP (keep Docker)
   help                 Show help
@@ -1730,6 +1840,7 @@ ${PROGRAM_NAME} ${PROGRAM_VERSION}
   toggle-default-tag   开关默认tag（所有已有及新增连接组）
   enable-default-tag   开启内置默认tag
   disable-default-tag  关闭内置默认tag，移除已有组中的该 tag，新增组不再附加
+  bbr [status|enable|bbrv3]  BBR 菜单、状态、原生调优或 XanMod 内核
   language zh|en       保存界面语言
   remove-promotion     disable-default-tag 的兼容别名
   uninstall    卸载本项目（不卸载 Docker）
@@ -1750,7 +1861,7 @@ main_menu() {
     else
       default_tag_status="$(ui_text '已开启')"
     fi
-    choice=$(whiptail --ok-button "$(ui_text '确定')" --cancel-button "$(ui_text '取消')" --title "${PROGRAM_NAME} ${PROGRAM_VERSION}" --menu "$(ui_text '请选择操作：')" 20 76 10 \
+    choice=$(whiptail --ok-button "$(ui_text '确定')" --cancel-button "$(ui_text '取消')" --title "${PROGRAM_NAME} ${PROGRAM_VERSION}" --menu "$(ui_text '请选择操作：')" 21 76 11 \
       "1" "$(ui_text '安装 / 修改配置')" \
       "2" "$(ui_text '查看运行状态')" \
       "3" "$(ui_text '查看实时日志')" \
@@ -1760,6 +1871,7 @@ main_menu() {
       "7" "$(ui_text '配置 tag 定时轮换')" \
       "8" "$(ui_text '开关默认tag') [$default_tag_status]" \
       "9" "English / 中文" \
+      "10" "$(ui_text 'BBR 网络加速')" \
       "0" "$(ui_text '退出')" 3>&1 1>&2 2>&3) || break
     case "$choice" in
       1) run_locked install_or_configure ;;
@@ -1771,6 +1883,8 @@ main_menu() {
       7) run_locked configure_rotation ;;
       8) run_locked toggle_default_tag ;;
       9) switch_ui_language ;;
+      10) (bbr_command) || warn 'BBR 操作失败。'
+          read -r -p "$(ui_text '按 Enter 返回菜单...')" _ || break ;;
       0) break ;;
     esac
   done
@@ -1792,6 +1906,7 @@ main() {
   load_ui_language
   case "${1:-menu}" in
     menu) main_menu ;;
+    bbr) bbr_command "${2:-menu}" ;;
     install|configure) run_locked install_or_configure ;;
     rotation) run_locked configure_rotation ;;
     language) set_ui_language "${2:-}" ;;

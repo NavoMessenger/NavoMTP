@@ -96,6 +96,16 @@ sudo bash navomtp.sh install
 
 部署完成后，脚本会输出每个公网端口对应的 `tg://proxy` 和 `https://t.me/proxy` 链接。连接链接包含密钥，请勿公开发布。
 
+### BBR 网络加速
+
+主菜单第 10 项或 `sudo bash navomtp.sh bbr` 打开 BBR 菜单。安装代理时不会自动调优。
+
+- `bbr status` 在本地查看宿主机内核、默认队列、拥塞算法及两个容器的默认算法。
+- `bbr enable` 启用原生 BBR、fq 和按内存调整的 TCP 缓冲区。它会重载全局 sysctl，并通过 nsenter 更新运行中的 Nginx 和 Telemt 网络命名空间。已有连接可能沿用原算法，容器重建后可再次检查状态。
+- `bbr bbrv3` 仅适用于 x86_64，会添加 XanMod APT 源并安装新内核。请先确保可通过控制台恢复，手动重启后再检查状态。
+
+两种修改都需交互确认，随后下载固定版本的 [adsorgcn/bbr-script](https://github.com/adsorgcn/bbr-script) 并校验 SHA-256。若已有 `/etc/sysctl.d/99-bbr.conf`，脚本会在同目录备份并打印路径。操作失败或卸载 NavoMTP 时不会自动还原系统设置。
+
 ### 多个 ad_tag 与连接组
 
 运行 `sudo bash navomtp.sh configure`，增加连接组数量，然后逐组配置密钥和 `ad_tag`。每组在每个公网端口上都有独立链接，所有组共用 Telemt 实例、伪装域名及整体上下行上限。填写完所有组后，只需统一设置一次上下行限速。内部编号自动生成，无需设置用户名。
@@ -219,6 +229,7 @@ sudo bash navomtp.sh uninstall   # 删除本项目，不卸载 Docker
 bash -n navomtp.sh
 bash tests/test_navomtp.sh
 bash tests/test_rotation.sh
+bash tests/test_bbr.sh
 bash tests/test_image_modes.sh
 shellcheck navomtp.sh tests/test_navomtp.sh
 ```
