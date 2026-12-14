@@ -100,7 +100,7 @@ After deployment, NavoMTP prints `tg://proxy` and `https://t.me/proxy` links for
 
 ### BBR network acceleration
 
-Open menu item 10 or run `sudo bash navomtp.sh bbr`. Proxy installation leaves TCP settings unchanged.
+Open menu item 10 or run `sudo bash navomtp.sh bbr`. Enter 1 for tuning, 2 for status, 3 for XanMod or 0 to return. Press Enter after an operation to refresh the panel. Proxy installation leaves TCP settings unchanged.
 
 - `bbr status` reads the host kernel, default queue and congestion control, plus both containers’ default algorithms locally.
 - `bbr enable` enables native BBR, fq and RAM-based TCP buffers. It reloads global sysctl settings and uses nsenter to set BBR in running Nginx and Telemt network namespaces. Existing connections may retain their algorithm. Check again after recreating containers.

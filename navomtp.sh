@@ -25,6 +25,14 @@ ui_text() {
       translation="${translation//\\x20/ }"
       [[ -z "$original" ]] || text="${text//"$original"/$translation}"
     done <<'NAVOMTP_TRANSLATIONS'
+宿主机状态	Host status
+操作系统	System
+当前内核	Kernel
+队列算法	Qdisc
+拥塞算法	Congestion control
+推荐首选	Recommended
+返回上级	Back
+请输入 0 到 3。	Enter a number from 0 to 3.
 BBR 操作失败。	BBR operation failed.
 BBR 网络加速	BBR network acceleration
 查看宿主机和容器状态	Show host and container status
@@ -1761,36 +1769,72 @@ apply_bbr() (
   bbr_containers enable
 )
 
+bbr_menu() {
+  local cyan='' green='' yellow='' reset='' choice action cc qdisc state color ram
+  local PRETTY_NAME=Linux
+  # shellcheck disable=SC1091
+  if [[ -r /etc/os-release ]]; then . /etc/os-release; fi
+  ram="$(awk '/^MemTotal:/ {print int($2/1024); exit}' /proc/meminfo 2>/dev/null || true)"
+  if [[ -t 1 && "${TERM:-}" != dumb && -z "${NO_COLOR:-}" ]]; then
+    cyan=$'\033[1;36m' green=$'\033[1;32m' yellow=$'\033[1;33m' reset=$'\033[0m'
+  fi
+  while :; do
+    cc="$(sysctl -n net.ipv4.tcp_congestion_control 2>/dev/null || true)"
+    qdisc="$(sysctl -n net.core.default_qdisc 2>/dev/null || true)"
+    color="$yellow"
+    case "$cc" in
+      bbr|bbr2|bbr3) state="$(ui_text '已开启')"; color="$green" ;;
+      '') state='?' ;;
+      *) state="$(ui_text '已关闭')" ;;
+    esac
+    if [[ -t 1 && "${TERM:-}" != dumb ]]; then printf '\033[H\033[2J'; fi
+    printf '\n%s╭──────────────────────────────────────────────────────────╮\n' "$cyan"
+    printf '│              NavoMTP  ·  Linux BBR / BBRv3               │\n'
+    printf '│        github.com/adsorgcn/bbr-script  ·  v2.0.0         │\n'
+    printf '╰──────────────────────────────────────────────────────────╯%s\n\n' "$reset"
+    printf '%s━━ %s ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━%s\n' "$cyan" "$(ui_text '宿主机状态')" "$reset"
+    printf '%s%s%s  %s (%s, %s MiB RAM)\n' "$green" "$(ui_text '操作系统')" "$reset" "$PRETTY_NAME" "$(uname -m)" "${ram:-?}"
+    printf '%s%s%s  %s    %sBBR  %s%s\n' "$green" "$(ui_text '当前内核')" "$reset" "$(uname -r)" "$color" "$state" "$reset"
+    printf '%s%s%s  %s    %s%s%s  %s\n\n' "$green" "$(ui_text '队列算法')" "$reset" "${qdisc:-?}" "$green" "$(ui_text '拥塞算法')" "$reset" "${cc:-?}"
+    printf '%s1.%s %s  %s(%s)%s\n' "$green" "$reset" "$(ui_text '开启原生 BBR 和自适应 TCP 调优')" "$yellow" "$(ui_text '推荐首选')" "$reset"
+    printf '%s2.%s %s\n' "$green" "$reset" "$(ui_text '查看宿主机和容器状态')"
+    printf '%s3.%s %s  %s(x86_64)%s\n' "$green" "$reset" "$(ui_text '安装 XanMod BBRv3 内核')" "$yellow" "$reset"
+    printf '%s0.%s %s\n\n%s [0-3] ' "$green" "$reset" "$(ui_text '返回上级')" "$(ui_text '请选择操作：')"
+    read -r choice || return 0
+    case "$choice" in
+      0) return 0 ;;
+      1) action=enable ;;
+      2) action=status ;;
+      3) action=bbrv3 ;;
+      *) warn '请输入 0 到 3。'; continue ;;
+    esac
+    (bbr_action "$action") || warn 'BBR 操作失败。'
+    printf '\n%s' "$(ui_text '按 Enter 返回菜单...')"
+    read -r _ || return 0
+  done
+}
+
 bbr_command() {
-  local action="${1:-menu}" prompt rc
   require_root
   require_supported_host
-  case "$action" in
-    status) bbr_status; return ;;
-    menu|enable|bbrv3) install_base_dependencies || return 1 ;;
-    *) show_help >&2; return 2 ;;
+  case "${1:-menu}" in
+    menu) bbr_menu ;;
+    *) bbr_action "$1" ;;
   esac
-  case "$action" in
-    menu)
-      action=$(whiptail --title "$(ui_text 'BBR 网络加速')" --cancel-button "$(ui_text '取消')" --ok-button "$(ui_text '确定')" \
-        --menu "$(ui_text '请选择操作：')" 14 76 3 \
-        status "$(ui_text '查看宿主机和容器状态')" \
-        enable "$(ui_text '开启原生 BBR 和自适应 TCP 调优')" \
-        bbrv3 "$(ui_text '安装 XanMod BBRv3 内核')" 3>&1 1>&2 2>&3) || return 0
-      ;;
-  esac
+}
+
+bbr_action() {
+  local action="$1" prompt answer
   case "$action" in
     status) bbr_status; return ;;
     enable) prompt='将运行 adsorgcn/bbr-script，修改宿主机全局 TCP 参数，重载 sysctl，并为运行中的 NavoMTP 容器启用 BBR。继续？' ;;
     bbrv3) prompt='将运行 adsorgcn/bbr-script，添加第三方 APT 源，安装 XanMod 内核并覆盖 99-bbr.conf。重启可能导致服务器无法启动，请确保可通过控制台恢复。继续？' ;;
     *) show_help >&2; return 2 ;;
   esac
-  whiptail --defaultno --title "$(ui_text 'BBR 网络加速')" --yes-button "$(ui_text '是')" --no-button "$(ui_text '否')" \
-    --yesno "$(ui_text "$prompt")" 13 76 || {
-      rc=$?
-      [[ "$rc" == 1 ]] && return 0
-      return "$rc"
-    }
+  printf '\n%s [y/N] ' "$(ui_text "$prompt")"
+  read -r answer || return 1
+  [[ "$answer" == y || "$answer" == Y ]] || { log '已取消。'; return 0; }
+  install_base_dependencies || return 1
   run_locked apply_bbr "$action"
 }
 
@@ -1883,8 +1927,7 @@ main_menu() {
       7) run_locked configure_rotation ;;
       8) run_locked toggle_default_tag ;;
       9) switch_ui_language ;;
-      10) (bbr_command) || warn 'BBR 操作失败。'
-          read -r -p "$(ui_text '按 Enter 返回菜单...')" _ || break ;;
+      10) (bbr_command) || warn 'BBR 操作失败。' ;;
       0) break ;;
     esac
   done

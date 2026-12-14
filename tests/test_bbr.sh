@@ -12,10 +12,6 @@ install_base_dependencies() { :; }
 run_locked() ( "$@" )
 uname() { echo "${arch:-x86_64}"; }
 systemd-detect-virt() { return 1; }
-whiptail() {
-  printf '%s\n' "$*" >> "$work/dialog"
-  if [[ "$*" == *--menu* ]]; then echo enable >&2; else [[ "${accept:-yes}" == yes ]]; fi
-}
 docker() { if [[ "$*" == *nginx ]]; then echo 123; else echo 456; fi; }
 nsenter() {
   echo "$*" >> "$work/ns"
@@ -37,13 +33,18 @@ main bbr status > "$work/status"
 grep -q 'navomtp-nginx: bbr' "$work/status"
 grep -q 'navomtp-telemt: bbr' "$work/status"
 if grep -q ' -w ' "$work/ns"; then exit 1; fi
-accept=no main bbr enable
-if download=fail main bbr enable; then exit 1; fi
-if checksum=bad main bbr enable; then exit 1; fi
-if arch=arm64 main bbr bbrv3; then exit 1; fi
+main bbr enable <<< ""
+main bbr <<< $'9\n2\n\n0' > "$work/menu" 2>&1
+grep -q 'Host status' "$work/menu"
+grep -q 'Enter a number from 0 to 3' "$work/menu"
+grep -q 'navomtp-nginx: bbr' "$work/menu"
+main bbr </dev/null > /dev/null
+if download=fail main bbr enable <<< y; then exit 1; fi
+if checksum=bad main bbr enable <<< y; then exit 1; fi
+if arch=arm64 main bbr bbrv3 <<< y; then exit 1; fi
 [[ ! -e "$work/executed" && ! -e "$(cat "$work/script")" ]]
 echo original > "$work/99-bbr.conf"
-main bbr
+main bbr <<< $'1\ny\n\n0' > "$work/dialog"
 grep -q 'Enable native BBR' "$work/dialog"
 grep -q 'change host TCP settings' "$work/dialog"
 grep -q -- '--auto --en' "$work/executed"
@@ -51,10 +52,10 @@ grep -q '123 --net sysctl -q -w net.ipv4.tcp_congestion_control=bbr' "$work/ns"
 grep -q '456 --net sysctl -q -w net.ipv4.tcp_congestion_control=bbr' "$work/ns"
 grep -q original "$work"/99-bbr.conf.navomtp.*
 [[ ! -e "$(cat "$work/script")" ]]
-if result=fail main bbr enable; then exit 1; fi
-if qdisc=cake main bbr enable; then exit 1; fi
-if container_cc=cubic main bbr enable; then exit 1; fi
-NAVOMTP_LANG=zh main bbr bbrv3
+if result=fail main bbr enable <<< y; then exit 1; fi
+if qdisc=cake main bbr enable <<< y; then exit 1; fi
+if container_cc=cubic main bbr enable <<< y; then exit 1; fi
+NAVOMTP_LANG=zh main bbr <<< $'3\ny\n\n0' > "$work/dialog"
 grep -q -- '--bbrv3$' "$work/executed"
 grep -q '安装 XanMod 内核' "$work/dialog"
 echo 'BBR tests passed'

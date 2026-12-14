@@ -98,7 +98,7 @@ sudo bash navomtp.sh install
 
 ### BBR 网络加速
 
-主菜单第 10 项或 `sudo bash navomtp.sh bbr` 打开 BBR 菜单。安装代理时不会自动调优。
+主菜单第 10 项或 `sudo bash navomtp.sh bbr` 打开 BBR 面板。输入 1 开启调优、2 查看详情、3 安装 XanMod、0 返回。操作后按 Enter 刷新状态。安装代理时不会自动调优。
 
 - `bbr status` 在本地查看宿主机内核、默认队列、拥塞算法及两个容器的默认算法。
 - `bbr enable` 启用原生 BBR、fq 和按内存调整的 TCP 缓冲区。它会重载全局 sysctl，并通过 nsenter 更新运行中的 Nginx 和 Telemt 网络命名空间。已有连接可能沿用原算法，容器重建后可再次检查状态。
